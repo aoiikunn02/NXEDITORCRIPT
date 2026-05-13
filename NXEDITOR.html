@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NX EDITOR</title>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root { --bg: #050505; --surface: #0a0a0a; --border: #1a1a1a; --accent: #ffffff; --sidebar: #0f0f0f; }
+        
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'JetBrains Mono', monospace; }
+        html, body { height: 100%; overflow: hidden; background-color: var(--bg); color: #fff; }
+
+        #canvas-bg { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+
+        .menu-btn { position: fixed; top: 15px; left: 15px; z-index: 2000; cursor: pointer; background: none; border: none; padding: 10px; }
+        .menu-btn div { width: 22px; height: 2px; background-color: #fff; margin: 4px 0; }
+
+        .sidebar { position: fixed; top: 0; left: -280px; width: 280px; height: 100%; background: var(--sidebar); z-index: 3000; transition: 0.4s cubic-bezier(0.4, 0, 0.2, 1); padding: 25px; border-right: 1px solid var(--border); }
+        .sidebar.active { left: 0; }
+        .sidebar-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 2500; display: none; backdrop-filter: blur(3px); }
+        
+        .search-box { width: 100%; padding: 12px; background: #181818; border: 1px solid #252525; border-radius: 12px; color: #fff; margin-bottom: 25px; font-size: 11px; outline: none; }
+        .side-item { padding: 14px; border-radius: 10px; cursor: pointer; font-size: 12px; color: #888; display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+        .side-item:hover { color: #fff; background: #1a1a1a; }
+        .side-label { font-size: 9px; color: #444; margin: 20px 0 10px 10px; text-transform: uppercase; letter-spacing: 1px; }
+
+        .main-content { height: 100vh; display: flex; align-items: flex-start; justify-content: center; z-index: 10; position: relative; padding-top: 70px; }
+        .container { width: 92%; max-width: 400px; height: 78vh; background: var(--surface); border: 1px solid var(--border); border-radius: 35px; padding: 20px; display: flex; flex-direction: column; gap: 15px; }
+        
+        .header { display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; }
+        .brand-title { font-size: 16px; font-weight: 700; letter-spacing: 1px; }
+
+        .editor-container { position: relative; background: #000; border: 1px solid var(--border); border-radius: 20px; display: flex; flex: 1; overflow: hidden; min-height: 0; }
+        .line-nums { width: 40px; padding: 15px 0; background: #020202; color: #333; font-size: 10px; text-align: center; border-right: 1px solid var(--border); line-height: 1.6; overflow: hidden; }
+        textarea { flex: 1; background: transparent; border: none; padding: 15px; color: #ddd; font-size: 11px; resize: none; outline: none; white-space: pre; overflow: auto; line-height: 1.6; }
+
+        .actions { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+        button { cursor: pointer; border: none; border-radius: 18px; font-weight: 700; transition: 0.2s; }
+        .btn-save { width: 100%; padding: 18px; background: #fff; color: #000; font-size: 13px; letter-spacing: 1px; }
+        .btn-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+        .btn-small { background: #0d0d0d; border: 1px solid var(--border); color: #fff; padding: 14px; font-size: 8px; letter-spacing: 0.5px; }
+
+        .overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); display: none; justify-content: center; align-items: center; z-index: 4000; }
+        .modal { background: #0a0a0a; border: 1px solid #1a1a1a; padding: 25px; border-radius: 24px; width: 85%; max-width: 300px; text-align: center; }
+        #toast { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); background: #fff; color: #000; padding: 10px 20px; border-radius: 50px; display: none; font-size: 10px; z-index: 5000; }
+    </style>
+</head>
+<body>
+
+    <canvas id="canvas-bg"></canvas>
+    <div id="toast">DONE</div>
+
+    <button class="menu-btn" onclick="toggleSidebar()">
+        <div></div><div></div><div></div>
+    </button>
+
+    <div class="sidebar-overlay" id="s-overlay" onclick="toggleSidebar()"></div>
+    <div class="sidebar" id="sidebar">
+        <input type="text" class="search-box" placeholder="Cari script..." oninput="renderLibrary(this.value)">
+        <div class="side-item" onclick="clearNow()"><span>📝 Bersihkan Editor</span></div>
+        <div class="side-item" onclick="openModal('modal-reset')" style="color: #ff4444;"><span>⚠️ Hapus Semua Data</span></div>
+        <div class="side-label">Koleksi Script</div>
+        <div id="list-container"></div>
+    </div>
+
+    <div class="main-content">
+        <div class="container">
+            <div class="header">
+                <div class="brand-title">NX EDITOR</div>
+                <div style="font-size: 8px; opacity: 0.3; letter-spacing: 1px;">LOCAL MODE</div>
+            </div>
+
+            <div class="editor-container">
+                <div class="line-nums" id="ln">1</div>
+                <textarea id="editor" spellcheck="false" wrap="off" placeholder="-- Tulis script di sini..."></textarea>
+            </div>
+
+            <div class="actions">
+                <button class="btn-save" onclick="openModal('modal-save')">SAVE SCRIPT</button>
+                <div class="btn-row">
+                    <button class="btn-small" onclick="copy()">COPY</button>
+                    <button class="btn-small" onclick="download()">DOWNLOAD</button>
+                    <button class="btn-small" onclick="clearNow()">CLEAR</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="overlay" id="modal-save">
+        <div class="modal">
+            <h3 style="font-size: 14px;">JUDUL SCRIPT</h3>
+            <input type="text" id="script-name" placeholder="..." style="width:100%; padding:12px; margin:20px 0; background:#000; border:1px solid #222; color:#fff; border-radius:10px; outline:none; text-align:center;">
+            <div style="display:flex; gap:10px;">
+                <button class="btn-save" style="margin:0" onclick="doSave()">SIMPAN</button>
+                <button class="btn-save" style="margin:0; background:#1a1a1a; color:#fff;" onclick="closeModal('modal-save')">BATAL</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="overlay" id="modal-reset"><div class="modal"><h3>RESET?</h3><div style="display:flex; gap:10px; margin-top:20px;"><button class="btn-save" style="margin:0; background:#ff4444; color:#fff;" onclick="factoryReset()">YA</button><button class="btn-save" style="margin:0; background:#1a1a1a; color:#fff;" onclick="closeModal('modal-reset')">TIDAK</button></div></div></div>
+
+    <script>
+        const ed = document.getElementById('editor'), ln = document.getElementById('ln');
+        const sidebar = document.getElementById('sidebar'), sOverlay = document.getElementById('s-overlay');
+
+        function toggleSidebar() {
+            const isActive = sidebar.classList.toggle('active');
+            sOverlay.style.display = isActive ? 'block' : 'none';
+            if(isActive) renderLibrary();
+        }
+
+        ed.addEventListener('scroll', () => { ln.scrollTop = ed.scrollTop; });
+
+        function updateLines() {
+            const lines = ed.value.split('\n');
+            const count = lines.length;
+            let res = '';
+            for (let i = 1; i <= count; i++) res += i + '<br>';
+            ln.innerHTML = res;
+            ln.scrollTop = ed.scrollTop;
+        }
+
+        ed.addEventListener('input', () => { 
+            updateLines(); 
+            localStorage.setItem('nx_last', ed.value); 
+        });
+
+        window.onload = () => { 
+            const last = localStorage.getItem('nx_last');
+            if(last) ed.value = last; 
+            updateLines(); 
+            renderLibrary(); 
+        }
+
+        function renderLibrary(filter = "") {
+            const cont = document.getElementById('list-container');
+            let db = JSON.parse(localStorage.getItem('nx_db') || "[]");
+            const filtered = db.filter(i => i.title.toLowerCase().includes(filter.toLowerCase()));
+            cont.innerHTML = filtered.map(i => `
+                <div class="side-item">
+                    <span onclick="loadS(${i.id})" style="flex:1">📄 ${i.title}</span>
+                    <span onclick="delS(${i.id})" style="color:#444; font-size:9px;">Hapus</span>
+                </div>
+            `).join('');
+        }
+
+        function doSave() {
+            const ni = document.getElementById('script-name'), name = ni.value.trim() || "Untitled", code = ed.value;
+            if(!code) return;
+            let db = JSON.parse(localStorage.getItem('nx_db') || "[]");
+            db.unshift({ id: Date.now(), title: name, code: code });
+            localStorage.setItem('nx_db', JSON.stringify(db));
+            ed.value = ''; ni.value = ''; localStorage.removeItem('nx_last'); 
+            updateLines();
+            closeModal('modal-save'); msg("SAVED"); renderLibrary();
+        }
+
+        function loadS(id) {
+            let db = JSON.parse(localStorage.getItem('nx_db'));
+            const target = db.find(i => i.id === id);
+            if(target) {
+                ed.value = target.code;
+                updateLines();
+                toggleSidebar(); 
+                msg("LOADED");
+            }
+        }
+
+        function delS(id) {
+            let db = JSON.parse(localStorage.getItem('nx_db'));
+            localStorage.setItem('nx_db', JSON.stringify(db.filter(i => i.id !== id)));
+            renderLibrary();
+        }
+
+        function openModal(id) { document.getElementById(id).style.display='flex'; }
+        function closeModal(id) { document.getElementById(id).style.display='none'; }
+        function factoryReset() { localStorage.clear(); location.reload(); }
+        function clearNow() { ed.value = ''; updateLines(); localStorage.removeItem('nx_last'); if(sidebar.classList.contains('active')) toggleSidebar(); msg("CLEARED"); }
+        function copy() { navigator.clipboard.writeText(ed.value); msg("COPIED"); }
+        function download() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ed.value])); a.download = 'NX_Script.lua'; a.click(); }
+        function msg(t) { const b = document.getElementById('toast'); b.innerText = t; b.style.display = 'block'; setTimeout(() => b.style.display='none', 1500); }
+
+        // IMPROVED BACKGROUND: Lebih Mewah & Terlihat
+        const c = document.getElementById('canvas-bg'), x = c.getContext('2d');
+        let stars = [];
+        
+        function init() { 
+            c.width = window.innerWidth; 
+            c.height = window.innerHeight; 
+            // Jumlah bintang ditambah & variasi ukuran lebih jelas
+            stars = Array.from({length: 60}, () => ({ 
+                x: Math.random() * c.width, 
+                y: Math.random() * c.height, 
+                s: Math.random() * 1.8 + 0.5, 
+                v: Math.random() * 0.3 + 0.1,
+                o: Math.random() * 0.5 + 0.2 // Opacity variasi
+            })); 
+        }
+
+        function draw() { 
+            x.clearRect(0, 0, c.width, c.height); 
+            stars.forEach(s => { 
+                x.beginPath(); 
+                x.arc(s.x, s.y, s.s, 0, Math.PI * 2); 
+                x.fillStyle = `rgba(255, 255, 255, ${s.o})`; 
+                x.fill(); 
+                s.y += s.v; 
+                // Loop back ke atas jika sudah lewat bawah
+                if(s.y > c.height) {
+                    s.y = -5;
+                    s.x = Math.random() * c.width;
+                }
+            }); 
+            requestAnimationFrame(draw); 
+        }
+        
+        window.addEventListener('resize', init); 
+        init(); 
+        draw();
+    </script>
+</body>
+</html>
